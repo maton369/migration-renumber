@@ -1,0 +1,26 @@
+# 利用側リポジトリの .github/workflows/ に置く。
+# PR で追加した連番マイグレーションが main と衝突したら自動で採番し直してコミットバックする。
+name: Migration Renumber
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# 自動採番のコミットを PR ブランチへ push するために必要
+permissions:
+  contents: write
+
+jobs:
+  renumber:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}   # PR のブランチをチェックアウト（コミットバック先）
+          fetch-depth: 0                # base との差分を取るため全履歴
+
+      - uses: maton369/migration-renumber@v1
+        with:
+          dir: db/migrations
+          # padding: "4"          # 任意: ゼロ埋め桁数を固定したい場合
+          # mode: check           # 任意: 自動修正せず衝突検出だけしたい場合

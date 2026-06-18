@@ -1,0 +1,78 @@
+name: 'Migration Renumber'
+description: 'PR で追加した連番マイグレーションの採番衝突を自動解決する composite action'
+branding:
+  icon: 'database'
+  color: 'blue'
+
+inputs:
+  dir:
+    description: 'マイグレーションディレクトリ（例: db/migrations）'
+    required: true
+  base_ref:
+    description: '比較対象の base ref。空なら origin/<PRのbase> を使う'
+    required: false
+    default: ''
+  padding:
+    description: 'ゼロ埋め桁数（省略時は既存ファイルから推定）'
+    required: false
+    default: ''
+  mode:
+    description: 'fix = 自動採番してコミット / check = 衝突検出のみ（衝突時はジョブ失敗）'
+    required: false
+    default: 'fix'
+  commit_message:
+    description: 'fix モードでのコミットメッセージ'
+    required: false
+    default: 'chore(migrations): renumber to resolve ordering conflict'
+  push:
+    description: 'fix モードでコミットを PR ブランチへ push するか'
+    required: false
+    default: 'true'
+
+runs:
+  using: 'composite'
+  steps:
+    - shell: bash
+      env:
+        DIR: ${{ inputs.dir }}
+        BASE_REF: ${{ inputs.base_ref }}
+        PADDING: ${{ inputs.padding }}
+        MODE: ${{ inputs.mode }}
+        COMMIT_MESSAGE: ${{ inputs.commit_message }}
+        PUSH: ${{ inputs.push }}
+        PR_BASE: ${{ github.event.pull_request.base.ref }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+
+        base="${BASE_REF:-origin/${PR_BASE}}"
+        # base を確実に取得（shallow checkout 対策）
+        if [ -n "${PR_BASE}" ]; then
+          git fetch -q --no-tags origin "${PR_BASE}" 2>/dev/null || true
+        fi
+
+        args=(--dir "${DIR}" --base-ref "${base}")
+        if [ -n "${PADDING}" ]; then
+          args+=(--padding "${PADDING}")
+        fi
+
+        if [ "${MODE}" = "check" ]; then
+          python3 "${ACTION_PATH}/renumber.py" "${args[@]}"
+          exit $?
+        fi
+
+        # fix モード
+        python3 "${ACTION_PATH}/renumber.py" "${args[@]}" --apply
+
+        if [ -z "$(git status --porcelain)" ]; then
+          echo "採番のし直しは不要でした。"
+          exit 0
+        fi
+
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -A
+        git commit -m "${COMMIT_MESSAGE}"
+        if [ "${PUSH}" = "true" ]; then
+          git push
+        fi
